@@ -218,6 +218,12 @@ body.eco #fog{display:none}
 .logo .gems img,.mdeco .mas,.mdeco .tw,.hero .main,.hero .deco,.bossart .runes{animation-iteration-count:8!important}
 .dzone{width:100%;max-width:340px;margin-top:34px;padding-top:12px;border-top:1px dashed #ffffff33;display:flex;gap:8px}.dzone .btn.danger{flex:1;background:#2a0f1c!important;border:1.5px solid #7a2a3a!important;border-image:none!important;border-radius:10px;box-shadow:none!important;color:#ff9aa8!important;font-size:12px;min-height:0;padding:7px 6px}
 .langrow{display:flex;gap:8px;width:100%;max-width:340px}.langrow .btn{flex:1}
+#fever{display:flex;align-items:center;gap:8px;width:100%;max-width:360px;margin:2px auto 0;font-size:11px;font-weight:800;color:#ffb36b;letter-spacing:.3px}
+#fever span{min-width:46px;white-space:nowrap}#fever b{flex:1;height:7px;border-radius:6px;background:#ffffff1a;overflow:hidden;display:block}
+#fever i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff8a1f,#ffd21f);border-radius:6px;transition:width .35s}
+#fever.on span{color:#fff;text-shadow:0 0 8px #ff6a00}#fever.on i{background:linear-gradient(90deg,#ff3d00,#ffb020,#ff3d00);background-size:200% 100%;animation:fev .6s linear infinite}
+@keyframes fev{to{background-position:200% 0}}body.eco #fever.on i{animation:none}
+.logo{position:relative}.betatag{position:absolute;right:4%;bottom:2%;background:#ff3d7f;color:#fff;font:800 11px/1 system-ui;padding:4px 7px;border-radius:8px;box-shadow:0 2px 6px #0006}
 </style>
 </head>
 <body>
@@ -234,6 +240,7 @@ body.eco #fog{display:none}
    <div class="stat runonly" id="pstat"><small><img id="pimg" alt=""><span id="plabel">Piezas</span></small><b id="pleft">0</b></div>
   </div>
   <div class="row playbox"><div class="chips dim out" id="chipsBox">0</div><span>×</span><div class="mult dim out" id="multBox">0</div></div>
+  <div id="fever"><span>Fiebre</span><b><i></i></b></div>
   <div id="curses" class="runonly"></div>
  </div>
  <canvas id="cv"></canvas>
@@ -250,7 +257,10 @@ const AS={"fondo": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGB
 /*CORE-START*/
 
 const COLORS=['#ff2d55','#ff8a1f','#ffd21f','#22c55e','#22d3ee','#3b6dff','#a855f7'];
-const STONE=7,BROKEN=8;
+const STONE=7,BROKEN=8,VOID=9;
+// casillas fijas: rotas (jefe Grieta) o fuera del dibujo del tablero (formas). Cuentan como llenas y no se borran
+function isFixed(x){return !!x&&(x.c===BROKEN||x.c===VOID)}
+function isClean(b){return b.every(r=>r.every(x=>!x||isFixed(x)))}
 // ---------- RNG reproducible (semilla) ----------
 function rnd(S){let t=S.rs=(S.rs+0x6D2B79F5)|0;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296}
 function rint(S,n){return Math.floor(rnd(S)*n)}
@@ -265,13 +275,35 @@ function dims(cells){let h=0,w=0;for(const[r,c]of cells){if(r+1>h)h=r+1;if(c+1>w
 const BASES=[[['#'],4],[['##'],6],[['###'],6],[['####'],4],[['#####'],2.5],[['##','##'],6],[['###','###','###'],1.6],
  [['##','#.'],6],[['#.','#.','##'],4.5],[['.#','.#','##'],4.5],[['###','.#.'],4],[['.##','##.'],2.5],[['##.','.##'],2.5],[['#..','#..','###'],2.5]];
 const SHAPES=[];
-BASES.forEach(([rows,w])=>{let c=norm(parse(rows));const seen=new Set(),vs=[];for(let i=0;i<4;i++){const k=ckey(c);if(!seen.has(k)){seen.add(k);vs.push(c)}c=rot(c)}vs.forEach(v=>SHAPES.push({cells:v,w:w/vs.length}))});
+function expand(list,out){list.forEach(([rows,w])=>{let c=norm(parse(rows));const seen=new Set(),vs=[];for(let i=0;i<4;i++){const k=ckey(c);if(!seen.has(k)){seen.add(k);vs.push(c)}c=rot(c)}vs.forEach(v=>out.push({cells:v,w:w/vs.length}))});return out}
+expand(BASES,SHAPES);
+// piezas gigantes: solo en tableros de 9×9 y 10×10
+const BIG_BASES=[[['.#.','###','.#.'],1.6],[['###','.#.','.#.'],1.4],[['#.#','###'],1.4],[['##','##','##'],1.2],[['####','####'],0.6],[['###','#..','#..'],1.2]];
+const SHAPES_BIG=expand(BIG_BASES,SHAPES.map(s=>({cells:s.cells,w:s.w})));
+// en Fiebre solo salen piezas pequeñas
+const SHAPES_SMALL=SHAPES.filter(s=>s.cells.length<=3);
+function piecePool(S){return S.feverT>0?SHAPES_SMALL:(S.n>=9?SHAPES_BIG:SHAPES)}
 function wpick(S,list){const tot=list.reduce((a,s)=>a+s.w,0);let x=rnd(S)*tot;for(const s of list){x-=s.w;if(x<=0)return s}return list[list.length-1]}
-function makePiece(S,shape){return{cells:shape.cells.map(c=>c.slice()),color:rint(S,7)}}
+function makePiece(S,shape){if(!shape)shape=wpick(S,piecePool(S));return{cells:shape.cells.map(c=>c.slice()),color:rint(S,7)}}
+// ---------- Formas de tablero ----------
+const BOARD_SHAPES=['cruz','rombo','corazon','donut','escalera'];
+const HEART={8:['.##..##.','########','########','########','.######.','.######.','..####..','...##...'],
+ 9:['.##...##.','####.####','#########','#########','#########','.#######.','..#####..','...###...','....#....'],
+ 10:['.###..###.','##########','##########','##########','##########','.########.','..######..','...####...','....##....','....##....']};
+function shapeMask(id,n){const m=[],h=(n-1)/2;
+ for(let r=0;r<n;r++){m.push([]);for(let c=0;c<n;c++){let ok=true;const y=r-h,x=c-h;
+  if(id==='cruz'){const k=Math.round(n*0.28);ok=!((r<k||r>=n-k)&&(c<k||c>=n-k))}
+  else if(id==='rombo'){ok=Math.abs(x)+Math.abs(y)<=n*0.62}
+  else if(id==='donut'){const k=n%2?3:2,a=(n-k)/2;ok=!(r>=a&&r<a+k&&c>=a&&c<a+k)}
+  else if(id==='escalera'){ok=Math.abs(r-c)<=Math.ceil(n*0.55)}
+  else if(id==='corazon'){ok=HEART[n][r][c]==='#'}
+  m[r].push(ok)}}
+ return m}
+function applyShape(S,id){if(!id)return;const m=shapeMask(id,S.n);for(let r=0;r<S.n;r++)for(let c=0;c<S.n;c++)if(!m[r][c])S.board[r][c]={c:VOID};S.shape=id}
 function newBoard(n){return Array.from({length:n},()=>Array(n).fill(null))}
 function canPlace(b,cells,r0,c0){const n=b.length;for(const[r,c]of cells){const R=r+r0,C=c+c0;if(R<0||C<0||R>=n||C>=n||b[R][C])return false}return true}
 function fits(b,cells){const n=b.length;for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(canPlace(b,cells,r,c))return true;return false}
-function fillRatio(b){let f=0;for(const row of b)for(const x of row)if(x)f++;return f/(b.length*b.length)}
+function fillRatio(b){let f=0,t=0;for(const row of b)for(const x of row){if(x&&x.c===VOID)continue;t++;if(x)f++}return t?f/t:1}
 // ---------- Datos ----------
 const CURSES={
  brasa:{n:'Brasa',ico:'🔥',r:0,p:5,tag:'FUEGO',d:'+4 Multi si borras al menos una línea.'},
@@ -318,12 +350,12 @@ const BOSSES={grieta:{n:'La Grieta',d:'6 casillas del tablero están rotas: no s
  reloj:{n:'El Reloj',d:'La ronda dura 60 segundos en vez de tener límite de piezas.',off:1},
  plaga:{n:'La Plaga',d:'Las casillas que llevan 6 turnos sin borrarse se vuelven piedra.',off:1}};
 const BOSS_IDS=['grieta','niebla','muro'];
-let TARGETS=[180,230,300,450,650,900,1200,1600,2100]; // equilibrado con 2.500 runs de bot: ~67 % llega al Acto 2, ~14 % gana
+let TARGETS=[180,230,300,450,650,900,1080,1600,2100]; // equilibrado con 2.500 runs de bot: ~67 % llega al Acto 2, ~14 % gana
 let BASE_PIECES=30;
 function isBoss(ri){return ri%3===2}
 function targetFor(ri){return ri<9?TARGETS[ri]:Math.round(TARGETS[8]*Math.pow(2,ri-8))}
 function bossName(rules){return !rules||!rules.length?'':rules.length>1?'Rey Maldito':BOSSES[rules[0]].n}
-function stageOf(S,ri){if(S.mode==='rush')return'Contrarreloj';if(S.mode==='daily')return'Reto Diario · '+S.dayLabel;if(S.mode!=='run')return'Clásico Zen';if(ri>=9)return'Infinito · Ronda '+(ri-8);return'Acto '+(Math.floor(ri/3)+1)+' · '+(isBoss(ri)?'Jefe':'Ronda '+(ri%3+1))}
+function stageOf(S,ri){if(S.mode==='big')return'Gran Feria';if(S.mode==='rush')return'Contrarreloj';if(S.mode==='daily')return'Reto Diario · '+S.dayLabel;if(S.mode!=='run')return'Clásico Zen';if(ri>=9)return'Infinito · Ronda '+(ri-8);return'Acto '+(Math.floor(ri/3)+1)+' · '+(isBoss(ri)?'Jefe':'Ronda '+(ri%3+1))}
 function has(S,id){return S.curses.includes(id)}
 function firstSlot(S){return S.pieces.findIndex(Boolean)}
 function fog(S){return S.rules.includes('niebla')}
@@ -338,6 +370,8 @@ function newZen(seed){const S={mode:'zen',seed,rs:seed|0,ri:0,gold:0,curses:[],i
  S.board=newBoard(8);S.score=0;S.target=0;S.piecesLeft=-1;S.combo=0;S.turn=0;S.phase='play';dealOffer(S);return S}
 // Foto del inicio de la ronda: permite repetirla si se pierde (modo «Repetir la ronda»)
 function retryRound(S){const s=S.snap;if(!s)return false;S.gold=s.gold;S.curses=s.curses.slice();S.items=s.items.slice();S.total=s.total;S.retries=(S.retries||0)+1;startRound(S);return true}
+// ---------- Gran Feria: 10×10 sin límite, piezas gigantes y a veces un tablero con forma ----------
+function newBig(seed){const S=newZen(seed);S.mode='big';S.n=10;S.board=newBoard(10);if(rnd(S)<0.5)applyShape(S,BOARD_SHAPES[rint(S,BOARD_SHAPES.length)]);dealOffer(S);return S}
 // ---------- Contrarreloj ----------
 const RUSH_TIME=60;
 function newRush(seed){const S=newZen(seed);S.mode='rush';S.time=RUSH_TIME;S.reshuffles=0;S.maxCombo=0;return S}
@@ -360,19 +394,23 @@ function ghostScore(day,skill,salt){const S=newDaily(day);const R={rs:daySeed(da
  return S.score}
 function dailyGhosts(day){const T={rs:daySeed(day)^0x1234567};const names=shuffle(T,GHOSTS).slice(0,7);const sk=[0.05,0.2,0.35,0.5,0.65,0.8,0.95];
  return names.map((n,k)=>({n,s:ghostScore(day,sk[k],k*7919+13)})).sort((a,b)=>b.s-a.s)}
+function actSize(ri){return 8+Math.min(2,Math.floor(ri/3))}
 function startRound(S){S.snap={gold:S.gold,curses:S.curses.slice(),items:S.items.slice(),total:S.total};
+ S.n=actSize(S.ri)+(has(S,'xl')&&actSize(S.ri)<10?1:0);S.shape=null;S.fever=0;S.feverT=0;
  S.board=newBoard(S.n);S.score=0;S.target=targetFor(S.ri);
  S.rules=isBoss(S.ri)?(S.ri<9?S.bosses[Math.floor(S.ri/3)].slice():shuffle(S,BOSS_IDS).slice(0,1+rint(S,2))):[];
  S.piecesLeft=BASE_PIECES+(has(S,'paciencia')?3:0);
  S.combo=0;S.turn=0;S.ecoUsed=false;S.tijeraUsed=false;S.phase=S.rules.length?'boss':'play';S.lostWhy='';
+ // ronda rara: la 2.ª ronda de los actos 2 y 3 se juega en un tablero con forma
+ if(!S.rules.length&&S.ri>=4&&S.ri<9&&S.ri%3===1){applyShape(S,BOARD_SHAPES[rint(S,BOARD_SHAPES.length)]);}
  if(S.rules.includes('grieta')){let k=0;while(k<6){const r=rint(S,S.n),c=rint(S,S.n);if(!S.board[r][c]){S.board[r][c]={c:BROKEN};k++}}}
  dealOffer(S)}
 function dealOffer(S){
- const p=[];for(let i=0;i<3;i++)p.push(makePiece(S,wpick(S,SHAPES)));
+ const P=piecePool(S);const p=[];for(let i=0;i<3;i++)p.push(makePiece(S,wpick(S,P)));
  const fr=fillRatio(S.board);
  // "Piedad": con el tablero lleno, más probable que salga al menos una pieza que quepa
  if(fr>0.3&&!p.some(x=>fits(S.board,x.cells))&&rnd(S)<Math.min(0.92,0.45+fr)){
-  const ok=SHAPES.filter(s=>fits(S.board,s.cells));if(ok.length)p[fog(S)?0:rint(S,3)]=makePiece(S,wpick(S,ok))}
+  const ok=P.filter(s=>fits(S.board,s.cells));if(ok.length)p[fog(S)?0:rint(S,3)]=makePiece(S,wpick(S,ok))}
  S.pieces=p}
 function pieceFits(S,p){if(fits(S.board,p.cells))return true;if(has(S,'rotor')){let c=p.cells;for(let k=0;k<3;k++){c=rot(c);if(fits(S.board,c))return true}}return false}
 function available(S){if(fog(S)){const i=firstSlot(S);return i<0?[]:[S.pieces[i]]}return S.pieces.filter(Boolean)}
@@ -389,11 +427,11 @@ function evaluate(S){
  if(!available(S).some(p=>pieceFits(S,p))){if(S.mode==='run'&&canRescue(S)){S.phase='stuck';S.lostWhy='nofit'}else{S.phase='lost';S.lostWhy='nofit'}}
  else S.phase='play'}
 function findLines(S){const b=S.board,n=S.n,rows=[],cols=[],diags=[];
- for(let r=0;r<n;r++)if(b[r].every(x=>x))rows.push(r);
- for(let c=0;c<n;c++){let ok=true;for(let r=0;r<n;r++)if(!b[r][c]){ok=false;break}if(ok)cols.push(c)}
+ for(let r=0;r<n;r++)if(b[r].every(x=>x)&&b[r].some(x=>x.c!==VOID))rows.push(r);
+ for(let c=0;c<n;c++){let ok=true,real=false;for(let r=0;r<n;r++){const x=b[r][c];if(!x){ok=false;break}if(x.c!==VOID)real=true}if(ok&&real)cols.push(c)}
  if(has(S,'diagonal')){let a=true,d=true;for(let i=0;i<n;i++){if(!b[i][i])a=false;if(!b[i][n-1-i])d=false}if(a)diags.push(0);if(d)diags.push(1)}
  return{rows,cols,diags}}
-function lineCells(S,L){const n=S.n,b=S.board,out=new Map();const add=(r,c)=>{const x=b[r][c];if(x&&x.c!==BROKEN)out.set(r*n+c,{r,c,col:x.c})};
+function lineCells(S,L){const n=S.n,b=S.board,out=new Map();const add=(r,c)=>{const x=b[r][c];if(x&&!isFixed(x))out.set(r*n+c,{r,c,col:x.c})};
  L.rows.forEach(r=>{for(let c=0;c<n;c++)add(r,c)});L.cols.forEach(c=>{for(let r=0;r<n;r++)add(r,c)});L.diags.forEach(d=>{for(let i=0;i<n;i++)add(i,d?n-1-i:i)});return out}
 function previewClear(S,cells,r0,c0){const b=S.board,tmp={c:0};cells.forEach(([r,c])=>b[r+r0][c+c0]=tmp);const L=findLines(S);const m=lineCells(S,L);cells.forEach(([r,c])=>b[r+r0][c+c0]=null);return[...m.keys()]}
 function throughCenter(L,n){const lo=n/2-2,hi=n/2+1;return L.diags.length>0||L.rows.some(r=>r>=lo&&r<=hi)||L.cols.some(c=>c>=lo&&c<=hi)}
@@ -425,23 +463,28 @@ function place(S,slot,r0,c0){
    case'diagonal':if(L.diags.length)t='¡Diagonal!';break;
   }
   if(t){ev.push({k:'curse',id,chips,mult,txt:t});use(id)}}
+ const inFever=S.feverT>0;if(inFever){mult*=3;ev.push({k:'fever',chips,mult,txt:'¡FIEBRE! x3'})}
  mult=Math.round(mult*10)/10;
  const pts=Math.round(chips*mult);
  S.score+=pts;if(S.mode==='run')S.total+=pts;else S.total=S.score;
  if(pts>S.stats.bestPlay)S.stats.bestPlay=pts;if(mult>S.stats.maxMult)S.stats.maxMult=mult;S.stats.lines+=nl;
  clr.forEach(v=>S.board[v.r][v.c]=null);
+ // ---- Fiebre: se llena borrando líneas, con combos y dejando el tablero limpio ----
+ let feverStart=false;const clean=nl>0&&isClean(S.board);
+ if(inFever){S.feverT--}
+ else{S.fever=Math.min(100,(S.fever||0)+(nl>0?10*nl+5*Math.max(0,S.combo-1):0)+(clean?40:0));if(S.fever>=100){S.fever=0;S.feverT=3;feverStart=true}}
 
- let tBonus=0;if(S.mode==='rush'&&nl>0){tBonus=2*nl+(S.combo>1?S.combo-1:0)+(S.board.every(r=>r.every(x=>!x))?5:0);S.time=Math.min(99,S.time+tBonus)}
+ let tBonus=0;if(S.mode==='rush'&&nl>0){tBonus=2*nl+(S.combo>1?S.combo-1:0)+(clean?5:0);S.time=Math.min(99,S.time+tBonus)}
  let raised=false,wallClr=[],wallPts=0;
  if(S.rules.includes('muro')&&S.turn%4===0){raiseWall(S);raised=true;
   // al subir el muro puede completarse una columna: se borra y da puntos (10 fichas por línea × nº de líneas)
   const L2=findLines(S),n2=L2.rows.length+L2.cols.length+L2.diags.length;
   if(n2){const c2=lineCells(S,L2);wallClr=[...c2.values()];c2.forEach(v=>S.board[v.r][v.c]=null);wallPts=10*n2*n2;S.score+=wallPts;if(S.mode==='run')S.total+=wallPts;else S.total=S.score}}
- let dealt=false;if(S.pieces.every(p=>!p)){dealOffer(S);dealt=true}
+ let dealt=false;if(S.pieces.every(p=>!p)||feverStart){dealOffer(S);dealt=true}
  evaluate(S);
- return{tBonus,cells,color:pc.color,sz,cleared:[...clr.values()],L,nl,ev,chips,mult,pts,raised,dealt,combo:S.combo,wallClr,wallPts}}
-function hammer(S,r,c){const x=S.board[r][c];if(!x||x.c===BROKEN)return null;S.board[r][c]=null;return[{r,c,col:x.c}]}
-function sweepRow(S,r){const out=[];for(let c=0;c<S.n;c++){const x=S.board[r][c];if(x&&x.c!==BROKEN){out.push({r,c,col:x.c});S.board[r][c]=null}}return out.length?out:null}
+ return{feverStart,inFever,clean,tBonus,cells,color:pc.color,sz,cleared:[...clr.values()],L,nl,ev,chips,mult,pts,raised,dealt,combo:S.combo,wallClr,wallPts}}
+function hammer(S,r,c){const x=S.board[r][c];if(!x||isFixed(x))return null;S.board[r][c]=null;return[{r,c,col:x.c}]}
+function sweepRow(S,r){const out=[];for(let c=0;c<S.n;c++){const x=S.board[r][c];if(x&&!isFixed(x)){out.push({r,c,col:x.c});S.board[r][c]=null}}return out.length?out:null}
 // ---------- Economía y tienda ----------
 // Recompensa: 3 por ronda (5 si es jefe) + 1 por cada 5 piezas sobrantes + intereses (1 por cada 5 de oro, máx. 5) + Ahorrador + 2 si arrasas (doble del objetivo)
 function reward(S){const r={base:isBoss(S.ri)?5:3,left:Math.floor(Math.max(0,S.piecesLeft)/5),interest:Math.min(5,Math.floor(S.gold/5)),saver:has(S,'ahorrador')?S.maxCurses-S.curses.length:0,crush:S.score>=2*S.target?2:0};r.total=r.base+r.left+r.interest+r.saver+r.crush;return r}
@@ -557,6 +600,8 @@ const EN={
 "🔄 Reintentar ronda":"🔄 Retry round","Reintentar ronda":"Retry round","Fin de la run":"End of the run","MALDICIÓN DE":"CURSE OF","COMBO x":"COMBO x",
 "CADENAS":"CHAINS","CENTRO":"CENTER","COLUMNAS":"COLUMNS","DIAGONAL":"DIAGONAL","ECO":"ECHO","ESQUINA":"CORNER","FILAS":"ROWS","FUEGO":"FIRE","GORDO":"CHUNKY","PEQUEÑÍN":"TINY","PIEDRA":"STONE",
 "LA GRIETA":"THE RIFT","LA NIEBLA":"THE FOG","EL MURO":"THE WALL","REY MALDITO":"CURSED KING","EL AVARO":"THE MISER","LA BRUJA":"THE WITCH","EL GIGANTE":"THE GIANT","EL RELOJ":"THE CLOCK","LA PLAGA":"THE PLAGUE",
+"Gran Feria":"Grand Fair","🎡 Gran Feria":"🎡 Grand Fair","¡GRAN FERIA!":"GRAND FAIR!","Récord Gran Feria":"Grand Fair record","🔄 Reiniciar Gran Feria":"🔄 Restart Grand Fair","Fiebre":"Fever","¡FIEBRE! ×3 ·":"FEVER! ×3 ·","🔥 ¡FIEBRE! ×3":"🔥 FEVER! ×3","¡FIEBRE! x3":"FEVER! x3",
+"TABLERO CRUZ":"CROSS BOARD","TABLERO ROMBO":"DIAMOND BOARD","TABLERO CORAZÓN":"HEART BOARD","TABLERO DONUT":"DONUT BOARD","TABLERO ESCALERA":"STAIRS BOARD","¡TABLERO 9×9!":"9×9 BOARD!","¡TABLERO 10×10!":"10×10 BOARD!",
 // --- compartir
 "puntos en una partida. ¿Me superas?":"points in one game. Can you beat me?","puntos. ¿Me superas?":"points. Can you beat me?","puntos, llegué a":"points, I reached",". ¿Me superas?":". Can you beat me?",". ¿Me superas con las mismas piezas?":". Can you beat me with the same pieces?","puntos":"points",
 };
@@ -586,7 +631,8 @@ let BEST=Object.assign({run:0,act:0,wins:0,zen:0,tut:false,seenC:[],seenB:[]},LS
 let S=null;
 function saveBest(){LS.set('bm_best',BEST)}
 function saveSet(){LS.set('bm_set',SET)}
-const MKEY={run:'bm_run',zen:'bm_zen',daily:'bm_daily'};
+const MKEY={run:'bm_run',zen:'bm_zen',daily:'bm_daily',big:'bm_big'};
+const BUILD='v3.0 BETA';
 function saveGame(){if(!S)return;if(S.mode==='daily'&&S.phase==='lost')recordDaily();const k=MKEY[S.mode];if(!k||S.practice)return;if(S.phase==='over'||(S.mode!=='run'&&S.phase==='lost'))LS.del(k);else LS.set(k,S)}
 function pad2(n){return(n<10?'0':'')+n}
 function dayKey(d){d=d||new Date();return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())}
@@ -709,7 +755,7 @@ function intensity(){if(!S||S.mode!=='run')return S&&S.combo>=2?1:0;if(S.rules&&
 function schedMusic(){const c=AU.c;if(!c||c.state!=='running'||!SET.music)return;
  const tr=curTrack();if(tr!==MUS.tr){MUS.tr=tr;MUS.step=0;MUS.next=c.currentTime+0.06}
  if(MUS.next<c.currentTime)MUS.next=c.currentTime+0.05;
- const I=intensity(),T=TRACKS[tr];const bpm=T.bpm+(I===2&&tr!=='calma'?8:0);const s16=60/bpm/4;
+ const I=intensity(),T=TRACKS[tr];const bpm=T.bpm+(I===2&&tr!=='calma'?8:0)+(S&&S.feverT>0&&tr!=='calma'?22:0);const s16=60/bpm/4;
  while(MUS.next<c.currentTime+0.4){const s=MUS.step,w=MUS.next-c.currentTime,bar=Math.floor(s/16),q=s%16;
   if(tr==='adrenalina'){const ch=PROG_A[bar%4];
    if(q%4===0)kick(w,.5);if(I>=1&&q===14&&bar%2===1)kick(w,.35);
@@ -759,6 +805,27 @@ function layout(){kick();const r=cv.getBoundingClientRect();if(r.width<10||r.hei
  $('#big').style.top=(cv.offsetTop+G.by+G.bs/2)+'px';placeTut()}
 new ResizeObserver(()=>layout()).observe(cv);window.addEventListener('resize',layout);
 function slotX(i){return W*(1+2*i)/6}
+let GRIDC=null;
+function needGrid(){return !!(S&&(S.n!==8||S.shape))}
+function gridCanvas(){const B=curBoard(),bi=IMG[B.img];if(!bi||!G)return null;const n=S.n,px=Math.max(8,Math.round(G.bs*DPR));
+ const key=B.img+'|'+n+'|'+(S.shape||'')+'|'+px;if(GRIDC&&GRIDC.key===key)return GRIDC.cv;
+ const cv2=document.createElement('canvas');cv2.width=cv2.height=px;const g=cv2.getContext('2d');
+ const iw=bi.naturalWidth||bi.width,ih=bi.naturalHeight||bi.height;
+ // casilla de muestra: una del centro del dibujo original de 8×8
+ const tw=(B.x1-B.x0)*iw/8,th=(B.y1-B.y0)*ih/8,sx=B.x0*iw+3*tw,sy=B.y0*ih+3*th;
+ g.drawImage(bi,sx,sy,Math.max(1,tw*0.05),Math.max(1,th*0.05),0,0,px,px);
+ const cp=px/n,m=S.shape?shapeMask(S.shape,n):null;
+ for(let r=0;r<n;r++)for(let c=0;c<n;c++){
+  if(!m||m[r][c])g.drawImage(bi,sx,sy,tw,th,c*cp,r*cp,cp,cp);
+  else{g.fillStyle='rgba(6,0,14,.88)';g.fillRect(c*cp,r*cp,cp,cp);g.strokeStyle='rgba(255,255,255,.05)';g.lineWidth=1;g.strokeRect(c*cp+2,r*cp+2,cp-4,cp-4)}}
+ GRIDC={key,cv:cv2};return cv2}
+// Fiebre: el tablero arde (solo dibujo; con ahorro de batería, un borde fijo)
+function drawFever(){if(!(S&&S.feverT>0))return;const x=G.bx,y=G.by,s=G.bs,t=vt/1000;ctx.save();
+ const a=SET.eco?0.7:0.55+0.25*Math.sin(t*9);ctx.shadowColor='#ff6a00';ctx.shadowBlur=SET.eco?10:22;ctx.strokeStyle=`rgba(255,${120+Math.round(60*Math.sin(t*7))},20,${a})`;ctx.lineWidth=5;ctx.strokeRect(x-4,y-4,s+8,s+8);ctx.shadowBlur=0;
+ if(!SET.eco){for(let k=0;k<26;k++){const ph=(t*0.9+k*0.137)%1,side=k%4,u=((k*0.618)%1);
+  let px,py;if(side===0){px=x+u*s;py=y+s-ph*s*0.25}else if(side===1){px=x+u*s;py=y-ph*s*0.12}else if(side===2){px=x-ph*s*0.08;py=y+u*s}else{px=x+s+ph*s*0.08;py=y+u*s}
+  ctx.globalAlpha=(1-ph)*0.9;ctx.fillStyle=k%3?'#ffb020':'#ff5a1f';ctx.beginPath();ctx.arc(px,py,2+3*(1-ph),0,7);ctx.fill()}}
+ ctx.restore()}
 function cellRect(r,c){return[G.bx+c*G.cell,G.by+r*G.cell]}
 function drawCell(col,x,y,s,scale,alpha){const im=spr(col,(SKINS[SET.skin]||{}).anim?cellFrame(x,y,s):0);if(!im)return;const p=s*0.04;let w=s-2*p;if(scale&&scale!==1){const d=w*(scale-1)/2;x-=d;y-=d;w*=scale}
  if(alpha!==undefined)ctx.globalAlpha=alpha;ctx.drawImage(im,x+p,y+p,w,w);if(alpha!==undefined)ctx.globalAlpha=1}
@@ -775,7 +842,7 @@ function backOut(k){const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(k-1,3)+c1*Math
 let last=0,vt=0,RUN=false,IDLE=0,lastFrame=0;
 // Ahorro de batería: el lienzo solo se redibuja cuando hay algo moviéndose; en reposo no gasta nada
 function kick(){IDLE=0;if(!RUN&&!document.hidden){RUN=true;last=performance.now();requestAnimationFrame(loop)}}
-function busy(now){return !!(V.drag||V.target||V.clears.length||V.pops.length||V.parts.length||V.floats.length||V.fx.length||V.beams.length||V.flash>0.01||V.shake>0.4||Math.abs(V.goal-V.disp)>0.5||(vt-V.dealT)<700||(V.loseT&&vt-V.loseT<900)||(V.bulbT&&vt-V.bulbT<900))}
+function busy(now){return !!((S&&S.feverT>0&&!SET.eco&&!ov.classList.contains('on'))||V.drag||V.target||V.clears.length||V.pops.length||V.parts.length||V.floats.length||V.fx.length||V.beams.length||V.flash>0.01||V.shake>0.4||Math.abs(V.goal-V.disp)>0.5||(vt-V.dealT)<700||(V.loseT&&vt-V.loseT<900)||(V.bulbT&&vt-V.bulbT<900))}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)kick()});
 ['pointerdown','pointermove','pointerup','click'].forEach(e=>document.addEventListener(e,kick,{passive:true,capture:true}));
 function loop(now){
@@ -787,9 +854,9 @@ function loop(now){
  ctx.clearRect(0,0,W,H);if(!S||!G)return;
  ctx.save();if(V.shake>0.4){ctx.translate((Math.random()-.5)*V.shake,(Math.random()-.5)*V.shake);V.shake*=Math.pow(0.004,rdt)}else V.shake=0;
  const cs=G.cell,n=G.n;
- {const ab=curBoard();const bi=(ab.anim>1&&AF&&animOn()&&IMG[G.img+'_'+AF])||IMG[G.img]||IMG.tablero;if(bi)ctx.drawImage(bi,G.fx,G.fy,G.fw,G.fh);if(ab.lights&&bi===IMG[ab.img])drawLights(ab)}
+ {const ab=curBoard();const bi=(ab.anim>1&&AF&&animOn()&&IMG[G.img+'_'+AF])||IMG[G.img]||IMG.tablero;if(bi)ctx.drawImage(bi,G.fx,G.fy,G.fw,G.fh);if(ab.lights&&bi===IMG[ab.img])drawLights(ab);if(needGrid()){const gc=gridCanvas();if(gc)ctx.drawImage(gc,G.bx,G.by,G.bs,G.bs)}drawFever()}
  const loseRows=V.loseT?(vt-V.loseT)/70:-1;
- for(let r=0;r<n;r++)for(let c=0;c<n;c++){const x=S.board[r]&&S.board[r][c];if(!x)continue;let col=x.c;if(loseRows>=0&&r<loseRows&&col!==BROKEN)col=STONE;
+ for(let r=0;r<n;r++)for(let c=0;c<n;c++){const x=S.board[r]&&S.board[r][c];if(!x||x.c===VOID)continue;let col=x.c;if(loseRows>=0&&r<loseRows&&col!==BROKEN)col=STONE;
   const[px,py]=cellRect(r,c);let sc=1;for(const p of V.pops)if(p.r===r&&p.c===c){const k=(vt-p.t0)/170;if(k<1)sc=1+0.2*(1-k)}drawCell(col,px,py,cs,sc)}
  V.pops=V.pops.filter(p=>vt-p.t0<200);
  const d=V.drag;
@@ -873,7 +940,7 @@ function doPlace(i,r,c){const before=S.score,rsh=S.reshuffles||0;const res=place
   fxImg('fx_onda',cx,cy,G.cell,G.cell*(3+res.nl*1.6),520,{add:1});
   const bc=COLORS[res.color];res.L.rows.forEach(i=>V.beams.push({t:'r',i,col:bc,t0:vt}));res.L.cols.forEach(i=>V.beams.push({t:'c',i,col:bc,t0:vt}));res.L.diags.forEach(i=>V.beams.push({t:'d',i,col:bc,t0:vt}));
   if(res.nl>=2)V.flash=Math.min(0.45,0.15*res.nl);
-  if(S.board.every(row=>row.every(x=>!x||x.c===BROKEN))){setTimeout(()=>{bigText('¡TABLERO LIMPIO!','#7cf7ff');fxImg('fx_confeti',W/2,G.by+G.bs/2,G.bs*0.5,G.bs*1.2,1300);[0,4,7,12,16].forEach((k,i)=>tone(mtof(81+k),.5,'triangle',.07,i*.07))},950)}
+  if(isClean(S.board)){setTimeout(()=>{bigText('¡TABLERO LIMPIO!','#7cf7ff');fxImg('fx_confeti',W/2,G.by+G.bs/2,G.bs*0.5,G.bs*1.2,1300);[0,4,7,12,16].forEach((k,i)=>tone(mtof(81+k),.5,'triangle',.07,i*.07))},950)}
   if(res.nl>=3){fxImg('fx_explosion',cx,cy,G.cell,G.cell*4.5,700);SFX.boom()}else if(res.nl===2)fxImg('fx_gemas',cx,cy,G.cell,G.cell*3.2,650,{spin:.6});
   if(res.L.diags.length){const a=G.bs*1.15;res.L.diags.forEach(dg=>fxImg('fx_rayo',G.bx+G.bs/2,G.by+G.bs/2,a*0.4,a,600,{rot:dg?-Math.PI/4+Math.PI/2:-Math.PI/4,add:1}))}
   if(res.combo>=3)fxImg('fx_cometa',G.bx-40,G.by+G.bs*0.15,G.cell*2.2,G.cell*2.6,800,{x1:G.bx+G.bs+40,y1:G.by+G.bs*0.55,rot:0.35})}
@@ -882,6 +949,8 @@ function doPlace(i,r,c){const before=S.score,rsh=S.reshuffles||0;const res=place
  if(res.wallClr&&res.wallClr.length){res.wallClr.forEach((o,k)=>V.clears.push({r:o.r,c:o.c,col:o.col,t0:vt,delay:300+k*25}));setTimeout(()=>{clearSound(1,0);floatText('+'+fmt(res.wallPts),W/2,G.by+G.bs/2,'#ffe066',24)},320)}
  if(res.dealt)V.dealT=vt;
  if(S.mode==='zen'&&S.score>BEST.zen){BEST.zen=S.score;saveBest()}
+ if(S.mode==='big'&&S.score>(BEST.big||0)){BEST.big=S.score;saveBest()}
+ if(res.feverStart){setTimeout(()=>{if(!S)return;bigText('🔥 ¡FIEBRE! ×3','#ff8a1f');V.shake=Math.max(V.shake,10);[0,4,7,12,16].forEach((k,j)=>tone(mtof(72+k),.16,'sawtooth',.05,j*.06));kick()},450)}
  if(S.mode==='rush'){if(res.tBonus>0)setTimeout(()=>floatText('+'+res.tBonus+' s',W/2,G.by-6,'#7cf7ff',26,1000),200);
   if((S.reshuffles||0)>rsh&&S.phase==='play'){toast('Sin hueco: piezas nuevas (−5 s)');SFX.err();V.dealT=vt}}
  if(S.mode==='daily'&&S.ghosts){const pass=S.ghosts.filter(g=>g.s>before&&g.s<=S.score);if(pass.length){const g=pass[pass.length-1];setTimeout(()=>{toast('👻 ¡Has superado a '+g.n+'!');[0,7].forEach((k,j)=>tone(mtof(79+k),.18,'triangle',.06,j*.09))},500)}}
@@ -905,6 +974,7 @@ function runSequence(res,before,x,y){const g=++seqGen;V.goal=before;const cb=$('
   if(e.k==='base'){pulse(cb);pulse(mb)}
   else if(e.k==='lines'){pulse(cb);SFX.chip()}
   else if(e.k==='combo'){pulse(mb);SFX.bell(e.combo);floatText(e.txt,x,y-34,'#ff6d7a',20);if(e.id)trigCard(e.id,'x2 Combo')}
+  else if(e.k==='fever'){pulse(mb);SFX.mult();floatText('×3',x+40,y-40,'#ff8a1f',24)}
   else if(e.k==='curse'){const isM=/Multi|línea/.test(e.txt);pulse(isM?mb:cb);isM?SFX.mult():SFX.chip();trigCard(e.id,e.txt)}
   i++;if(i<res.ev.length)setTimeout(doStep,step);else if(step)setTimeout(fin,step);else fin()};
  doStep()}
@@ -932,15 +1002,16 @@ function rival(){return(S.ghosts||[]).filter(g=>g.s>S.score).sort((a,b)=>a.s-b.s
 let PL0=null;
 function hud(){kick();if(!S)return;const run=S.mode==='run';const B=document.body.classList;B.toggle('zen',!run);B.toggle('rush',S.mode==='rush');B.toggle('daily',S.mode==='daily');
  $('#stage').innerHTML=(run&&S.rules.length?img('mask_'+bossKey(S.rules)):'')+stageOf(S,S.ri);
- $('#gold').textContent=S.gold;$('#tlabel').textContent=run?'Objetivo':'Récord';$('#target').textContent=fmt(run?S.target:BEST.zen);
+ $('#gold').textContent=S.gold;$('#tlabel').textContent=run?'Objetivo':'Récord';$('#target').textContent=fmt(run?S.target:S.mode==='big'?(BEST.big||0):BEST.zen);
  $('#pleft').textContent=S.piecesLeft;$('#pleft').style.color=(run||S.mode==='daily')&&S.piecesLeft<=5?'#ff6d7a':'';$('#plabel').textContent='Piezas';$('#pleft').classList.remove('hurry');
  $('#pimg').src=AS[S.mode==='rush'?'i_crono':'i_reloj'];
  if(S.mode==='rush'){$('#tlabel').textContent='Récord';$('#target').textContent=fmt(BEST.rush||0);$('#plabel').textContent='Tiempo';showTime()}
  if(S.mode==='daily'){const g=rival();$('#tlabel').innerHTML=g?ghImg(g.n,16)+' '+g.n:img('i_corona','width:16px;vertical-align:middle')+' ¡Líder!';$('#target').textContent=fmt(g?g.s:S.score)}
- renderCurses();renderTools()}
+ renderFever();renderCurses();renderTools()}
+function renderFever(){const el=$('#fever');if(!el||!S)return;const on=S.feverT>0;el.classList.toggle('on',on);el.querySelector('i').style.width=(on?100:(S.fever||0))+'%';el.querySelector('span').textContent=on?'¡FIEBRE! ×3 · '+S.feverT:'Fiebre'}
 function showTime(){const s=Math.ceil(S.time);const el=$('#pleft');el.textContent=s+'s';el.style.color='';el.classList.toggle('hurry',s<=10)}
 // reloj del Contrarreloj: solo corre jugando, sin menús encima y con la app visible
-let rushT=0;setInterval(()=>{if(!S||S.mode!=='rush'||S.phase!=='play'||document.hidden||ov.classList.contains('on')||V.lock||V.target){rushT=0;return}
+let rushT=0;setInterval(()=>{if(!S||S.mode!=='rush'||S.phase!=='play'||document.hidden||ov.classList.contains('on')||V.lock||V.target||S.feverT>0){rushT=0;return}
  const n=performance.now();if(rushT){const a=Math.ceil(S.time);S.time=Math.max(0,S.time-(n-rushT)/1000);const b=Math.ceil(S.time);
   if(a!==b){showTime();if(b<=10&&b>0)tone(mtof(b<=3?88:81),.05,'square',.035)}
   if(S.time<=0){evaluate(S);hud();afterPhase()}}rushT=n},100);
@@ -1001,12 +1072,12 @@ function MENU_DECO(){
  return`<div class="mdeco">${[['8%','38%',0],['88%','52%',.7],['14%','70%',1.3],['80%','30%',1.9],['50%','46%',2.4]].map(([l,t,d])=>`<img class="tw" src="${AS.fx_destello}" style="left:${l};top:${t};animation-delay:${d}s" alt="">`).join('')}
  <img class="mas" src="${AS[mascotImg()]}" alt=""></div>`}
 function showMenu(){S=null;document.body.classList.add('inmenu');V.drag=null;V.target=null;hideTut();document.body.classList.remove('zen');
- const run=LS.get('bm_run',null),zen=LS.get('bm_zen',null);
+ const run=LS.get('bm_run',null),zen=LS.get('bm_zen',null);document.body.classList.add('beta');
  show(`<button class="who" data-a="avatar">${avHTML(46)}<span>${LANG==='en'?'Change<br>avatar':'Cambiar<br>avatar'}</span></button>
- <div class="logo"><img src="${AS.logo}" alt="Bloque Maldito"></div><div class="mspace"></div>
+ <div class="logo"><img src="${AS.logo}" alt="Bloque Maldito"><span class="betatag">${BUILD}</span></div><div class="mspace"></div>
  ${run?`<button class="btn primary" data-a="cont">Continuar run<small>${stageOf(run,run.ri)} · ${fmt(run.total)} pts</small></button>`:''}
  <button class="btn ${run?'':'primary'}" data-a="newrun">Nueva run</button>
- <button class="btn" data-a="zen">Clásico Zen${zen?'<small>continuar partida</small>':''}</button>
+ <div class="mrow2"><button class="btn" data-a="zen">Clásico Zen<small>${zen?'continuar partida':'Récord '+fmt(BEST.zen)}</small></button><button class="btn" data-a="big">🎡 Gran Feria<small>${LS.get('bm_big',null)?'continuar partida':'Récord '+fmt(BEST.big||0)}</small></button></div>
  <div class="mrow2"><button class="btn" data-a="rush">${img('i_crono','width:22px;vertical-align:-5px')} Contrarreloj<small>Récord ${fmt(BEST.rush||0)}</small></button><button class="btn" data-a="daily">${img('i_calendario','width:22px;vertical-align:-5px')} Reto Diario<small>${dailyTag()}</small></button></div>
  <div class="row2"><button class="btn small" data-a="album">${bi('i_libro','Álbum')}</button><button class="btn small" data-a="settings">${bi('i_ajustes','Ajustes')}</button></div>
  <div class="row2"><button class="btn small" data-a="help">Cómo jugar</button>${NATIVE?'<button class="btn small" data-a="exitq">Salir del juego</button>':''}</div>
@@ -1018,6 +1089,7 @@ A.zen=()=>{const z=LS.get('bm_zen',null);S=z||newZen((Math.random()*2147483647)|
 A.menu=()=>{saveGame();showMenu()};
 function dailyTag(){const t=dayKey(),s=streakNow();const d=BEST.daily&&BEST.daily[t];const sv=LS.get('bm_daily',null);
  return(s?flameImg(s,14)+s+' · ':'')+(d!=null?'Hecho: '+fmt(d)+' pts':sv&&sv.day===t?'Continuar':'¡Nuevo reto!')}
+A.big=()=>{const sv=LS.get('bm_big',null);S=sv&&sv.phase!=='lost'?sv:newBig((Math.random()*2147483647)|0);GRIDC=null;layout();saveGame();enterGame()};
 A.rush=()=>{S=newRush((Math.random()*2147483647)|0);enterGame()};
 A.daily=()=>{const t=dayKey();const sv=LS.get('bm_daily',null);
  if(sv&&sv.day===t&&sv.phase!=='lost'){S=sv;return enterGame()}
@@ -1080,10 +1152,11 @@ function showPause(){show(`<h2>Pausa</h2><div class="nextinfo">${stageOf(S,S.ri)
  <button class="btn primary" data-a="resume">Seguir jugando</button>${togHTML()}<button class="btn small" data-a="settings">${bi('i_ajustes','Ajustes y aspecto')}</button><button class="btn small" data-a="help">Cómo jugar</button>
  ${S.mode==='run'&&S.snap&&['play','stuck'].includes(S.phase)&&SET.retry?'<button class="btn small" data-a="restartq">🔄 Reiniciar ronda</button>':''}
  <button class="btn small" data-a="menu">Salir al menú (${S.mode==='rush'||S.practice?'se pierde':'se guarda'})</button>
- <div class="dzone">${S.mode==='run'?'<button class="btn small danger" data-a="newrunq">Empezar run nueva</button>':''}<button class="btn small danger" data-a="abandon">${{run:'Abandonar run',zen:'🔄 Reiniciar partida Zen',rush:'🔄 Reiniciar contrarreloj',daily:S.practice?'🔄 Reiniciar práctica':'Terminar el reto'}[S.mode]}</button></div>`);BACK=A.resume}
+ <div class="dzone">${S.mode==='run'?'<button class="btn small danger" data-a="newrunq">Empezar run nueva</button>':''}<button class="btn small danger" data-a="abandon">${{run:'Abandonar run',big:'🔄 Reiniciar Gran Feria',zen:'🔄 Reiniciar partida Zen',rush:'🔄 Reiniciar contrarreloj',daily:S.practice?'🔄 Reiniciar práctica':'Terminar el reto'}[S.mode]}</button></div>`);BACK=A.resume}
 A.resume=()=>{if(!S)return showMenu();if(['boss','summary','shop','victory'].includes(S.phase))return routePhase();closeOv();showTut()};
 A.abandon=()=>{BACK0=showPause;if(S.mode==='zen'){BACK0=null;LS.del('bm_zen');S=newZen((Math.random()*2147483647)|0);saveGame();enterGame();return}
  if(S.mode==='rush'){BACK0=null;return A.rush()}
+ if(S.mode==='big'){BACK0=null;LS.del('bm_big');S=newBig((Math.random()*2147483647)|0);saveGame();enterGame();return}
  if(S.mode==='daily'){if(S.practice){BACK0=null;return dailyIntro(true)}
   return show(`<h2>¿Terminar el reto?</h2><div class="panel"><p>Tu puntuación de hoy quedará en <b>${fmt(S.score)}</b> y no podrás repetir el intento oficial.</p></div><button class="btn primary" data-a="dailyend">Sí, terminar</button><button class="btn" data-a="resume">No</button>`)}
  show(`<h2>¿Abandonar?</h2><div class="panel"><p>La run terminará aquí y se guardará tu puntuación.</p></div><button class="btn primary" data-a="abandon2">Sí, abandonar</button><button class="btn" data-a="resume">No</button>`)};
@@ -1098,7 +1171,7 @@ function enterGame(){if(S&&MODE_BOARD[S.mode]&&!IMG[curBoard().img]){loadImg(cur
 function routePhase(){switch(S.phase){
  case'boss':return showBoss();case'won':return roundWon();case'summary':return showSummary();case'shop':return showShop();
  case'victory':return showVictory();case'lost':return modeOver();case'over':return runOver();
- default:closeOv();if(S.turn===0){const bt=S.mode==='run'?'OBJETIVO '+fmt(S.target):S.mode==='rush'?'¡60 SEGUNDOS!':S.mode==='daily'?(S.practice?'PRÁCTICA':'RETO DEL DÍA'):'';if(bt)setTimeout(()=>bigText(bt,'#ffd35a'),250)}showTut();afterPhase()}}
+ default:closeOv();if(S.turn===0){const SHN={cruz:'CRUZ',rombo:'ROMBO',corazon:'CORAZÓN',donut:'DONUT',escalera:'ESCALERA'};if(S.mode==='run'&&(S.shape||(S.n>8&&S.ri%3===0&&S.ri<9)))setTimeout(()=>bigText(S.shape?'TABLERO '+SHN[S.shape]:'¡TABLERO '+S.n+'×'+S.n+'!','#7cf7ff'),1500);const bt=S.mode==='run'?'OBJETIVO '+fmt(S.target):S.mode==='big'?'¡GRAN FERIA!':S.mode==='rush'?'¡60 SEGUNDOS!':S.mode==='daily'?(S.practice?'PRÁCTICA':'RETO DEL DÍA'):'';if(bt)setTimeout(()=>bigText(bt,'#ffd35a'),250)}showTut();afterPhase()}}
 function showBoss(){const k=bossKey(S.rules);
  show(`<div class="bosslabel">${S.ri<9?'Acto '+(Math.floor(S.ri/3)+1)+' · Jefe':'Jefe infinito'}</div>
  <div class="bossart">${img('fx_runas','').replace('<img','<img class="runes"')}${img('fx_humo').replace('<img','<img class="smoke"')}${img('mask_'+k).replace('<img','<img class="mask"')}</div><h2>${bossName(S.rules)}</h2>
@@ -1193,8 +1266,8 @@ function dailyOver(){S.phase='lost';recordDaily();
  <div class="panel lb">${rows.map((r,k)=>`<div class="line ${r.me?'me':''}"><span>${md[k]?img(md[k],'width:24px;height:24px'):'<i style="width:24px;text-align:center;font-style:normal">'+(k+1)+'.</i>'} ${r.me?avHTML(26)+' <b>Tú</b>':ghImg(r.n,26)+' '+r.n}</span><b ${r.me?'style="color:#fff"':''}>${fmt(r.s)}</b></div>`).join('')}</div>
  <div class="nextinfo">${flameImg(streakNow(),20)} Racha: ${streakNow()} día${streakNow()===1?'':'s'} · Nuevo reto en ${untilTomorrow()}</div>
  <button class="btn" data-a="share">Compartir resultado</button><button class="btn primary" data-a="dailyprac">Practicar</button><button class="btn small" data-a="menu2">Menú</button>`);BACK=showMenu}
-function zenOver(){S.phase='lost';saveGame();show(`${hero('mascota_triste')}<h2>Fin de la partida</h2><div class="panel"><div class="line"><span>Puntos</span><b style="color:#fff">${fmt(S.score)}</b></div><div class="line"><span>Récord Zen</span><b>${fmt(BEST.zen)}</b></div><div class="line"><span>Mejor jugada</span><b>${fmt(S.stats.bestPlay)}</b></div></div>
- <button class="btn" data-a="share">Compartir puntuación</button><button class="btn primary" data-a="zenagain">Otra partida</button><button class="btn small" data-a="menu2">Menú</button>`);BACK=showMenu}
+function zenOver(){S.phase='lost';saveGame();const big=S.mode==='big';show(`${hero('mascota_triste')}<h2>Fin de la partida</h2><div class="panel"><div class="line"><span>Puntos</span><b style="color:#fff">${fmt(S.score)}</b></div><div class="line"><span>${big?'Récord Gran Feria':'Récord Zen'}</span><b>${fmt(big?(BEST.big||0):BEST.zen)}</b></div><div class="line"><span>Mejor jugada</span><b>${fmt(S.stats.bestPlay||0)}</b></div></div>
+ <button class="btn" data-a="share">Compartir puntuación</button><button class="btn primary" data-a="${big?'bigagain':'zenagain'}">Otra partida</button><button class="btn small" data-a="menu2">Menú</button>`);BACK=showMenu}
 function showRetry(){const why=S.lostWhy==='pieces'?'Te quedaste sin piezas':'No cabía ninguna pieza';
  show(`${hero('mascota_triste')}<h2>¡Ronda perdida!</h2><div class="nextinfo">${stageOf(S,S.ri)} · ${why} · ${fmt(S.score)} / ${fmt(S.target)} puntos</div>
  <div class="panel"><p>${SET.retry?'Puedes repetir esta ronda desde el principio, con el oro, las Maldiciones y los objetos que tenías al empezarla.':'Estás en modo clásico: la run termina aquí. También puedes repetir la ronda esta vez.'}</p>${S.retries?`<p style="color:var(--muted)">Reintentos en esta run: ${S.retries}</p>`:''}</div>
@@ -1203,8 +1276,9 @@ function showRetry(){const why=S.lostWhy==='pieces'?'Te quedaste sin piezas':'No
  <button class="btn small" data-a="menu" style="max-width:220px">Salir al menú</button>`);BACK=showMenu}
 A.retry=()=>{retryRound(S);saveGame();SFX.card();enterGame()};
 A.endrun=()=>runOver(true);
-A.lang=v=>{SET.lang=v;saveSet();setLang(v);SFX.click();A.settings()};
+A.lang=v=>{if(v===LANG)return;SET.lang=v;saveSet();try{saveGame()}catch(e){}location.reload()};
 A.togretry=()=>{SET.retry=!SET.retry;saveSet();SFX.click();A.settings()};
+A.bigagain=()=>{LS.del('bm_big');S=newBig((Math.random()*2147483647)|0);GRIDC=null;layout();saveGame();enterGame()};
 A.zenagain=()=>{LS.del('bm_zen');S=newZen((Math.random()*2147483647)|0);saveGame();enterGame()};
 A.menu2=()=>showMenu();
 A.share=()=>{const t=tr(S.mode==='rush'?`⏱ Bloque Maldito · Contrarreloj: ${fmt(S.score)} puntos en una partida. ¿Me superas?`:S.mode==='daily'?`📅 Bloque Maldito · Reto Diario ${S.dayLabel}: ${fmt(S.score)} puntos (${dailyRank(S.score,S.ghosts||[])}º de 8) 🔥${streakNow()}. ¿Me superas con las mismas piezas?`:S.mode==='run'?`🟪 Bloque Maldito: ${fmt(S.total)} puntos, llegué a ${stageOf(S,Math.min(S.ri,8))}. Mejor jugada: ${fmt(S.stats.bestPlay)}. ¿Me superas?`:`🟪 Bloque Maldito (Zen): ${fmt(S.score)} puntos. ¿Me superas?`);
