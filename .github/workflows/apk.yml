@@ -1,7 +1,7 @@
-name: Compilar APK
+name: Compilar APK BETA (v3)
 on:
   push:
-    branches: [main]
+    branches: [v3]
   workflow_dispatch:
 permissions:
   contents: write
@@ -21,18 +21,25 @@ jobs:
         run: npm ci
       - name: Copiar el juego al proyecto Android
         run: npx cap sync android
+      - name: Convertir en app BETA (se instala al lado de la estable)
+        run: |
+          sed -i 's/applicationId "com.fibla.bloquemaldito"/applicationId "com.fibla.bloquemaldito.beta"/' android/app/build.gradle
+          sed -i 's|<string name="app_name">[^<]*</string>|<string name="app_name">Bloque Maldito BETA</string>|' android/app/src/main/res/values/strings.xml
+          sed -i 's|<string name="title_activity_main">[^<]*</string>|<string name="title_activity_main">Bloque Maldito BETA</string>|' android/app/src/main/res/values/strings.xml
+          grep -n applicationId android/app/build.gradle
       - name: Compilar
         run: cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon
       - name: Renombrar
-        run: cp android/app/build/outputs/apk/release/app-release.apk BloqueMaldito.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk BloqueMalditoBETA.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: BloqueMaldito-apk
-          path: BloqueMaldito.apk
+          name: BloqueMalditoBETA-apk
+          path: BloqueMalditoBETA.apk
       - name: Publicar en Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: apk-${{ github.run_number }}
-          name: Bloque Maldito (compilación ${{ github.run_number }})
-          files: BloqueMaldito.apk
-          make_latest: true
+          tag_name: beta-${{ github.run_number }}
+          name: Bloque Maldito BETA (compilación ${{ github.run_number }})
+          files: BloqueMalditoBETA.apk
+          make_latest: false
+          prerelease: true
