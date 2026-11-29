@@ -19,6 +19,8 @@ jobs:
           java-version: 17
       - name: Instalar dependencias
         run: npm ci
+      - name: Marcar el juego como BETA
+        run: sed -i "s/const BUILD='';/const BUILD='BETA';/" www/index.html && grep -c "const BUILD='BETA'" www/index.html
       - name: Copiar el juego al proyecto Android
         run: npx cap sync android
       - name: Convertir en app BETA (se instala al lado de la estable)
